@@ -2,7 +2,7 @@
 name: pollen-postcard
 description: Turn a one-line theme or creative prompt into a shareable multimedia story postcard using Pollinations models—generating an original warm, playful poem or micro-story, a matching illustration, and spoken audio narration saved as a local bundle (postcard.md + image + audio). Use when the user asks to make a story postcard, illustrated poem, narrated micro-story, creative keepsake, or multimedia card from a theme in any language.
 license: MIT
-compatibility: Requires Python 3 (standard library only), network access to gen.pollinations.ai, and a POLLINATIONS_API_KEY secret key.
+compatibility: Requires Python 3 (standard library only), network access to gen.pollinations.ai, and Pollinations sign-in via the polli CLI (or a fallback POLLINATIONS_API_KEY secret key).
 metadata:
   author: pollen-postcard
   version: "1.0.0"
@@ -59,9 +59,12 @@ Follow these steps in order:
 
 1. **Clarify only if the theme is missing.** If the user gave a theme (even a few words), proceed right away with sensible defaults instead of asking a questionnaire.
 2. **Detect language and style cues.** If the user wrote in a non-English language or asked for a specific language, set `--language`. If they mentioned a visual medium or mood (e.g., *"watercolor"*, *"retro travel poster"*, *"pixel art"*), pass it to `--style`. If they asked specifically for a poem or a story, pass `--format poem` or `--format story`.
-3. **Respect dry-run or missing credentials:**
+3. **Respect dry-run or missing authentication:**
    - If the user wants to preview the calls without spending Pollen, add `--dry-run`.
-   - For a live run, `POLLINATIONS_API_KEY` must be set in the environment. If the script exits non-zero because `POLLINATIONS_API_KEY` is unset, surface its setup instructions clearly (get a secret `sk_` key at `https://enter.pollinations.ai` or via the `polli` CLI) and stop—never search the machine for keys or invent one.
+   - For a live run, `scripts/make_postcard.py` resolves credentials in this order:
+     1. **`polli` CLI sign-in (primary):** uses the user-authorized Pollinations Pay (Bring Your Own Pollen) token saved by `polli auth login` in `~/.pollinations/credentials.json` — no manual API key creation needed.
+     2. **`POLLINATIONS_API_KEY` env var (fallback):** used if no `polli` CLI sign-in is present.
+   - If the script exits non-zero because the user is not signed in, tell them to run `polli auth login` (installing the CLI first with `npm install -g @pollinations/cli` if needed; for headless/agent-assisted login, `polli --json auth login --no-browser`), or mention `POLLINATIONS_API_KEY` as a fallback, and stop—never search the machine for keys, print credential values, or invent one.
 4. **Run the generator script** from the skill root (or using its resolved path):
    ```bash
    python3 scripts/make_postcard.py "<theme>" \
@@ -83,7 +86,7 @@ Follow these steps in order:
 
 ## Gotchas
 
-- **Secret keys only:** Pollinations generation endpoints require a secret key (`sk_...`) via `POLLINATIONS_API_KEY`. Publishable App Keys (`pk_...`) return `401 Unauthorized`.
+- **Authentication & key types:** `polli auth login` uses the Pollinations Pay (BYOP) device flow to store a user-authorized secret key (`sk_...`, default 7-day expiry, revocable anytime at `https://enter.pollinations.ai`) that spends from the user's own Pollen balance. If the key expires, re-run `polli auth login`. When using the fallback `POLLINATIONS_API_KEY` environment variable, only secret keys (`sk_...`) work—Publishable App Keys (`pk_...`) return `401 Unauthorized`.
 - **Voice compatibility:** The default voices (`alloy`, `echo`, `fable`, `onyx`, `nova`, `shimmer`) work with `openai/tts-1` and `openai/tts-1-hd`. If overriding `--audio-model` (for example to `microsoft/mai-voice-2.1` or `google/gemini-3.8-flash-tts`), pass a voice supported by that model from `https://gen.pollinations.ai/models`.
-- **Preview safely:** Running `scripts/make_postcard.py --dry-run "<theme>"` makes zero network calls and works even without `POLLINATIONS_API_KEY`.
+- **Preview safely:** Running `scripts/make_postcard.py --dry-run "<theme>"` makes zero network calls and works even without signing in or setting `POLLINATIONS_API_KEY`.
 - **Model catalog details:** See `NOTES.md` for verified model IDs, pricing, and endpoint schemas.

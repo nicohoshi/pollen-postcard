@@ -1,5 +1,4 @@
 # pollen-postcard
-[![Made with pollinations.ai](https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg)](https://pollinations.ai/?ref=badge)
 
 An [Agent Skill](https://agentskills.io) that turns a one-line theme into a shareable multimedia **story postcard** using [Pollinations](https://gen.pollinations.ai) models:
 
@@ -9,12 +8,22 @@ An [Agent Skill](https://agentskills.io) that turns a one-line theme into a shar
 
 All three assets are saved together in a self-contained folder (`postcard.md` + `illustration.png` + `narration.mp3`) ready to open, play, or share.
 
-## Prerequisites
+## Prerequisites & Authentication
 
 - **Python 3.9+** (standard library only — no `pip install` needed)
-- A **Pollinations secret API key** (`sk_...`) stored in `POLLINATIONS_API_KEY`:
-  - Create a key at [enter.pollinations.ai](https://enter.pollinations.ai/keys), **or**
-  - Authenticate with the `polli` CLI
+- **Pollinations sign-in via the `polli` CLI (recommended):** This skill uses **Pollinations Pay (Bring Your Own Pollen / BYOP)** — you sign in once with `polli` in your browser, approve access, and spend directly from your own Pollinations balance with **no manual API key creation or copying**. You can set spending limits or revoke access anytime at [enter.pollinations.ai](https://enter.pollinations.ai).
+
+```bash
+# Install the official Pollinations CLI (requires Node.js 20+)
+npm install -g @pollinations/cli
+
+# Sign in via browser device authorization (stores your session at ~/.pollinations/credentials.json)
+polli auth login
+```
+
+### Alternative: Environment Variable Fallback
+
+If you prefer not to install the `polli` CLI (for example in CI or a container), `scripts/make_postcard.py` automatically falls back to `POLLINATIONS_API_KEY` when no `polli` sign-in is present. Create a secret key (`sk_...`) at [enter.pollinations.ai/keys](https://enter.pollinations.ai/keys) and export it:
 
 ```bash
 export POLLINATIONS_API_KEY="sk_your_secret_key_here"
@@ -63,10 +72,10 @@ Once installed, simply ask your agent in natural language:
 You can also invoke the bundled script yourself (zero external dependencies):
 
 ```bash
-# Preview the exact API requests without spending Pollen (no key required)
+# Preview the exact API requests without spending Pollen (no sign-in required)
 python3 scripts/make_postcard.py --dry-run "a lighthouse keeper's last night"
 
-# Generate a live postcard bundle (requires POLLINATIONS_API_KEY)
+# Generate a live postcard bundle (uses polli CLI sign-in, or POLLINATIONS_API_KEY fallback)
 python3 scripts/make_postcard.py "a lighthouse keeper's last night"
 
 # Customize format, visual style, language, voice, and output directory
