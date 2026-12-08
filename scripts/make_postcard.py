@@ -41,6 +41,11 @@ DEFAULT_TIMEOUT = 120
 
 USER_AGENT = "pollen-postcard/1.0.0 (+https://agentskills.io)"
 
+POLLI_CREDENTIALS_REL_PATH = Path(".pollinations") / "credentials.json"
+AUTH_SOURCE_POLLI = "polli CLI sign-in"
+AUTH_SOURCE_ENV = "POLLINATIONS_API_KEY env var"
+AUTH_SOURCE_NONE = "none"
+
 MEDIA_TYPE_TO_EXT = {
     "image/png": "png",
     "image/jpeg": "jpg",
@@ -84,20 +89,61 @@ def validate_size(size: str) -> str:
     return f"{width}x{height}"
 
 
+def load_polli_cli_token() -> str | None:
+    """Read the Bearer token stored by `polli auth login`, if present."""
+    try:
+        creds_path = Path.home() / POLLI_CREDENTIALS_REL_PATH
+        if not creds_path.is_file():
+            return None
+        data = json.loads(creds_path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    token = data.get("apiKey")
+    if isinstance(token, str) and token.strip():
+        return token.strip()
+    return None
+
+
+def resolve_auth() -> tuple[str | None, str]:
+    """Resolve the Pollinations Bearer credential and its source name.
+
+    Resolution order:
+      1. polli CLI sign-in (~/.pollinations/credentials.json -> "apiKey")
+      2. POLLINATIONS_API_KEY environment variable (fallback)
+    """
+    polli_token = load_polli_cli_token()
+    if polli_token:
+        return polli_token, AUTH_SOURCE_POLLI
+
+    env_key = os.environ.get("POLLINATIONS_API_KEY", "").strip()
+    if env_key:
+        return env_key, AUTH_SOURCE_ENV
+
+    return None, AUTH_SOURCE_NONE
+
+
 def print_auth_instructions() -> None:
-    """Print clear instructions when POLLINATIONS_API_KEY is missing."""
+    """Print clear instructions when neither polli CLI auth nor POLLINATIONS_API_KEY is available."""
     message = (
-        "Error: POLLINATIONS_API_KEY environment variable is not set.\n"
+        "Error: No Pollinations authentication found.\n"
         "\n"
-        "To generate a live postcard with Pollinations:\n"
-        "  1. Get a secret API key (starts with 'sk_') at:\n"
-        "       https://enter.pollinations.ai/keys\n"
-        "     (or sign in and obtain one using the 'polli' CLI)\n"
+        "Recommended — sign in with the Pollinations CLI (spends from your own\n"
+        "Pollinations balance via Pollinations Pay, no manual API key needed):\n"
+        "  1. Install the CLI (requires Node.js 20+):\n"
+        "       npm install -g @pollinations/cli\n"
+        "  2. Sign in via browser device authorization:\n"
+        "       polli auth login\n"
+        "  3. Re-run this command.\n"
+        "\n"
+        "Alternative — use a secret API key ('sk_') via environment variable:\n"
+        "  1. Create a secret key at https://enter.pollinations.ai/keys\n"
         "  2. Export it in your shell:\n"
         '       export POLLINATIONS_API_KEY="sk_your_secret_key_here"\n'
         "  3. Re-run this command.\n"
         "\n"
-        "Tip: Pass --dry-run to preview the exact API requests without a key or spending Pollen."
+        "Tip: Pass --dry-run to preview the exact API requests without signing in or spending Pollen."
     )
     print(message, file=sys.stderr)
 
@@ -223,7 +269,7 @@ def format_http_error(step_label: str, err: urllib.error.HTTPError) -> str:
 
     hints = {
         400: "Check model IDs, voice name, or parameters against https://gen.pollinations.ai/models.",
-        401: "Verify POLLINATIONS_API_KEY is a valid secret key (sk_...) from https://enter.pollinations.ai/keys (pk_ app keys cannot authenticate direct requests).",
+        401: "Your Pollinations credential was rejected or expired. Re-run 'polli auth login', or verify POLLINATIONS_API_KEY is a valid secret key (sk_...) from https://enter.pollinations.ai/keys (pk_ app keys cannot authenticate direct requests).",
         402: "Your key budget or Pollen balance is insufficient for this request.",
         403: "Your API key lacks permission for this endpoint or model.",
         422: "The request was rejected by content policy. Try rephrasing the theme.",
@@ -438,11 +484,16 @@ def render_postcard_markdown(
 
 def print_dry_run(args: argparse.Namespace, output_dir: Path) -> None:
     """Print the exact HTTP requests and output bundle paths without making API calls."""
-    key_status = (
-        "set (value redacted)"
-        if os.environ.get("POLLINATIONS_API_KEY", "").strip()
-        else "NOT SET (required for live runs; not needed for --dry-run)"
-    )
+    _, auth_source = resolve_auth()
+    if auth_source == AUTH_SOURCE_POLLI:
+        auth_display = f"{AUTH_SOURCE_POLLI} (value redacted)"
+        auth_header = "Bearer <polli CLI sign-in credential>"
+    elif auth_source == AUTH_SOURCE_ENV:
+        auth_display = f"{AUTH_SOURCE_ENV} (value redacted)"
+        auth_header = "Bearer <POLLINATIONS_API_KEY>"
+    else:
+        auth_display = f"{AUTH_SOURCE_NONE} (required for live runs; not needed for --dry-run)"
+        auth_header = "Bearer <polli CLI sign-in or POLLINATIONS_API_KEY>"
 
     text_payload = build_text_payload(
         theme=args.theme,
@@ -468,7 +519,7 @@ def print_dry_run(args: argparse.Namespace, output_dir: Path) -> None:
     )
 
     headers = {
-        "Authorization": "Bearer <POLLINATIONS_API_KEY>",
+        "Authorization": auth_header,
         "Content-Type": "application/json",
     }
 
@@ -478,7 +529,7 @@ def print_dry_run(args: argparse.Namespace, output_dir: Path) -> None:
     print(f"Style:                {args.style}")
     print(f"Language:             {args.language or 'auto-detect from theme'}")
     print(f"Voice:                {args.voice}")
-    print(f"POLLINATIONS_API_KEY: {key_status}")
+    print(f"Auth source:          {auth_display}")
     print(f"Planned output dir:   {output_dir}")
     print()
 
@@ -607,18 +658,26 @@ def main(argv: list[str] | None = None) -> int:
         print_dry_run(args, output_dir)
         return 0
 
-    api_key = os.environ.get("POLLINATIONS_API_KEY", "").strip()
+    api_key, auth_source = resolve_auth()
     if not api_key:
         print_auth_instructions()
         return 1
 
     if api_key.startswith("pk_"):
-        print(
-            "Warning: POLLINATIONS_API_KEY starts with 'pk_' (Publishable App Key). "
-            "Direct generation requests require a secret key ('sk_') from "
-            "https://enter.pollinations.ai/keys.",
-            file=sys.stderr,
-        )
+        if auth_source == AUTH_SOURCE_ENV:
+            print(
+                "Warning: POLLINATIONS_API_KEY starts with 'pk_' (Publishable App Key). "
+                "Direct generation requests require a secret key ('sk_') — sign in with "
+                "'polli auth login' or use a secret key from https://enter.pollinations.ai/keys.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"Warning: Credential from {auth_source} starts with 'pk_' (Publishable App Key). "
+                "Direct generation requests require a secret key ('sk_'). "
+                "Run 'polli auth login' to re-authenticate.",
+                file=sys.stderr,
+            )
 
     try:
         # 1. Generate poem or micro-story + illustration prompt
