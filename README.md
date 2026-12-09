@@ -1,5 +1,7 @@
 # pollen-postcard
 
+[![Made with pollinations.ai](https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg)](https://pollinations.ai/?ref=badge)
+
 An [Agent Skill](https://agentskills.io) that turns a one-line theme into a shareable multimedia **story postcard** using [Pollinations](https://gen.pollinations.ai) models:
 
 1. **Poem or micro-story** — original, warm, playful writing (`openai/gpt-5.4-nano`)
